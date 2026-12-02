@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Archived session delete",
+    "description": "Adds a delete button to archived sessions in the sidebar and permanently removes the session log, projection cache, and archive record after confirmation.",
+    "detail": "docs/DETAIL.md"
+  }
+}

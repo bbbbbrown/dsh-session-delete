@@ -1,0 +1,40 @@
+# Archived session delete
+
+Adds one destructive action that the shipped sidebar does not offer: deleting an
+archived Session for good instead of only hiding it.
+
+## What it adds
+
+- A trash hover button on every **archived** Session row, after the Archive and
+  Pin buttons. It is absent on live rows, so a Session must be archived first.
+- A confirmation dialog that names the Session and states that deletion cannot
+  be undone.
+
+## What deletion removes
+
+After confirmation the Host permanently removes:
+
+- the Session's JSONL artifact directory under `$DSH_HOME/sessions/`;
+- the Session's record in the projection cache under
+  `$DSH_HOME/storages/session_projcache/sessions/`;
+- the Session's id from the registry-global archive set, so no stale archived
+  row remains.
+
+The Session then disappears from the sidebar after the client refreshes the
+Host Session list.
+
+## Refusals
+
+The Host refuses the deletion, and the dialog shows the reason, when the
+Session is no longer archived, still has a live Agent, still reports running
+work through the workspace activity providers, no longer exists in session
+persistence, has no materialized artifact, or has a storage layout this bundle
+does not recognize. A refused deletion writes no archive change.
+
+## Limitations
+
+- Deletion is permanent: there is no recycle bin and no undo.
+- The button lives in the row's hover strip, the same surface that carries
+  Archive and Pin; hoverless layouts hide that strip.
+- The action is user-only. It is deliberately not exposed as an agent tool,
+  because it destroys data that cannot be reconstructed.

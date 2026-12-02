@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Archived session delete">
+  <rect width="64" height="64" rx="14" fill="#1f2937"/>
+  <g fill="none" stroke="#f9fafb" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 22h28"/>
+    <path d="M27 22v-4.5c0-1.2 1-2.1 2.1-2.1h5.8c1.2 0 2.1 1 2.1 2.1V22"/>
+    <path d="M23 22l2.2 24.2c.15 1.6 1.5 2.8 3.1 2.8h7.4c1.6 0 2.95-1.2 3.1-2.8L41 22"/>
+    <path d="M29 30v11"/>
+    <path d="M35 30v11"/>
+  </g>
+</svg>
