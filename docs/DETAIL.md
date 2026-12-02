@@ -26,8 +26,8 @@ Host Session list.
 ## Refusals
 
 The Host refuses the deletion, and the dialog shows the reason, when the
-Session is no longer archived, still has a live Agent, still reports running
-work through the workspace activity providers, no longer exists in session
+Session is no longer archived, still reports running work through the
+workspace activity providers, no longer exists in session
 persistence, has no materialized artifact, or has a storage layout this bundle
 does not recognize. A refused deletion writes no archive change.
 

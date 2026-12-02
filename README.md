@@ -40,7 +40,6 @@ The Host refuses the deletion, and the dialog shows the reason, when the
 session:
 
 - is no longer archived;
-- still has a live agent;
 - still reports running work through the workspace activity providers;
 - no longer exists in session persistence;
 - has no materialized artifact;

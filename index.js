@@ -17,7 +17,7 @@ import { basename, dirname, join } from 'node:path'
 export const name = 'session-delete'
 
 /** Host capabilities the delete route needs. */
-export const inject = ['sessionPersistence', 'workspaceRegistry', 'connection', 'agents']
+export const inject = ['sessionPersistence', 'workspaceRegistry', 'connection']
 
 /** Exact authenticated Fetch route under the shared `/api` channel. */
 const ROUTE = '/api/session-delete/delete'
@@ -48,7 +48,7 @@ function envelope(rpcId, result) {
 
 /**
  * Register the delete route for the lifetime of this plugin.
- * @param ctx - Host plugin context carrying persistence, workspace, connection, and agents.
+ * @param ctx - Host plugin context carrying persistence, workspace, and connection.
  */
 export function apply(ctx) {
   const storagesRoot = join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'storages')
@@ -67,12 +67,9 @@ export function apply(ctx) {
       return failure('plugin/bad-request', 'a session id is required')
     }
 
-    // Running work is never destroyed silently: the Client only offers this for
-    // archived rows, and an archived Session cannot start a new step, but a
-    // stray live Agent or an activity provider still refuses the delete.
-    if (ctx.agents.get(sessionId) !== undefined) {
-      return failure('session/live', 'the session still has a live agent in this Host')
-    }
+    // An archived Session may keep an idle Agent resident in this Host: archiving
+    // stops its work but does not dispose the agent. Residency is therefore not
+    // "running"; the activity providers below are the authority on that.
     if (!ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
       return failure('session/archived-required', 'only archived sessions can be deleted')
     }

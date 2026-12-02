@@ -25,7 +25,6 @@ window.__ModuleLoader__.load({
       'dialog.confirm': '永久删除',
       'dialog.pending': '正在删除…',
       'error.notArchived': '只能删除已归档的会话，请先归档。',
-      'error.live': '会话仍在运行，无法删除。',
       'error.activity': '会话仍有进行中的工作，无法删除。',
       'error.notFound': '会话已不存在。',
       'error.noArtifact': '会话没有可删除的日志文件。',
@@ -41,7 +40,6 @@ window.__ModuleLoader__.load({
       'dialog.confirm': 'Delete permanently',
       'dialog.pending': 'Deleting…',
       'error.notArchived': 'Only archived sessions can be deleted. Archive it first.',
-      'error.live': 'The session is still running and cannot be deleted.',
       'error.activity': 'The session still has work in progress and cannot be deleted.',
       'error.notFound': 'The session no longer exists.',
       'error.noArtifact': 'The session has no log file to delete.',
@@ -360,7 +358,6 @@ window.__ModuleLoader__.load({
       const code = reason !== null && typeof reason === 'object' ? reason.code : undefined
       switch (code) {
         case 'session/archived-required': return t('error.notArchived')
-        case 'session/live': return t('error.live')
         case 'session/activity': return t('error.activity')
         case 'session/not-found': return t('error.notFound')
         case 'session/no-artifact': return t('error.noArtifact')
