@@ -28,8 +28,8 @@ Host Session list.
 The Host refuses the deletion, and the dialog shows the reason, when the
 Session is no longer archived, still reports running work through the
 workspace activity providers, no longer exists in session
-persistence, has no materialized artifact, or has a storage layout this bundle
-does not recognize. A refused deletion writes no archive change.
+persistence, has no materialized artifact, exists only in memory (nothing
+written to disk yet), or has a storage layout this bundle does not recognize. A refused deletion writes no archive change.
 
 ## Limitations
 

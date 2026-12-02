@@ -17,7 +17,7 @@ import { basename, dirname, join } from 'node:path'
 export const name = 'session-delete'
 
 /** Host capabilities the delete route needs. */
-export const inject = ['sessionPersistence', 'workspaceRegistry', 'connection']
+export const inject = ['sessionPersistence', 'workspaceRegistry', 'connection', 'agents']
 
 /** Exact authenticated Fetch route under the shared `/api` channel. */
 const ROUTE = '/api/session-delete/delete'
@@ -76,7 +76,16 @@ export function apply(ctx) {
 
     const snapshot = await ctx.sessionPersistence.stat(sessionId)
     if (snapshot === undefined) {
-      return failure('session/not-found', 'the session is not in session persistence')
+      // A live Session that never materialized (or whose artifact went away)
+      // exists only in this Host's memory: its Agent keeps the row listed until
+      // the process restarts, and a third-party plugin cannot dispose that Agent.
+      if (ctx.agents.get(sessionId) !== undefined) {
+        return failure('session/pending', 'the session only exists in memory and has no artifact to delete')
+      }
+      // Nothing on disk and nothing live: the archive entry is stale. Dropping it
+      // removes the archived row without touching any other Session.
+      await ctx.workspaceRegistry.unarchiveSession(sessionId)
+      return { ok: true, value: { sessionId, deleted: true } }
     }
     const artifactPath = snapshot.location?.path
     if (artifactPath === undefined) {

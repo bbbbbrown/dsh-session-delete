@@ -27,6 +27,7 @@ window.__ModuleLoader__.load({
       'error.notArchived': '只能删除已归档的会话，请先归档。',
       'error.activity': '会话仍有进行中的工作，无法删除。',
       'error.notFound': '会话已不存在。',
+      'error.pending': '该会话只存在于内存中（尚未写入磁盘），重启 dsh web 后会自动消失，当前无法永久删除。',
       'error.noArtifact': '会话没有可删除的日志文件。',
       'error.artifactPath': '会话的存储布局无法识别，已取消删除。',
       'error.fallback': '删除失败：{message}',
@@ -42,6 +43,7 @@ window.__ModuleLoader__.load({
       'error.notArchived': 'Only archived sessions can be deleted. Archive it first.',
       'error.activity': 'The session still has work in progress and cannot be deleted.',
       'error.notFound': 'The session no longer exists.',
+      'error.pending': 'The session exists only in memory (nothing is written to disk yet). It disappears when dsh web restarts and cannot be deleted now.',
       'error.noArtifact': 'The session has no log file to delete.',
       'error.artifactPath': 'The session storage layout is not recognized; nothing was deleted.',
       'error.fallback': 'Delete failed: {message}',
@@ -360,6 +362,7 @@ window.__ModuleLoader__.load({
         case 'session/archived-required': return t('error.notArchived')
         case 'session/activity': return t('error.activity')
         case 'session/not-found': return t('error.notFound')
+        case 'session/pending': return t('error.pending')
         case 'session/no-artifact': return t('error.noArtifact')
         case 'session/artifact-path': return t('error.artifactPath')
         default: return t('error.fallback', { message: reason instanceof Error ? reason.message : String(reason) })

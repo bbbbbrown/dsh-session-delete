@@ -43,6 +43,7 @@ session:
 - still reports running work through the workspace activity providers;
 - no longer exists in session persistence;
 - has no materialized artifact;
+- exists only in memory (nothing is written to disk yet);
 - has a storage layout this bundle does not recognize.
 
 A refused deletion writes nothing, including the archive set.
@@ -142,6 +143,7 @@ the workspace activity waterfall. Re-test after upgrading DSH.
 - The button lives in the row's hover strip, like Archive and Pin; hoverless
   layouts hide that strip.
 - The action is user-only and deliberately not exposed as an agent tool.
+- A Session that is still live in the Host can keep its row until `dsh web` restarts, because a plugin cannot dispose another owner's Agent; its log, cache, and archive entry are removed regardless.
 - The artifact path must be the session's own directory (`<...>/<session-id>/`),
   or the delete is refused.
 
