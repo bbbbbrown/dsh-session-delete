@@ -4,8 +4,16 @@
  * The Web client's hover button posts to an exact `/api` route owned by this
  * bundle (`POST /api/session-delete/delete`). The route permanently removes
  * one archived Session: its JSONL artifact directory, its projection-cache
- * record, and its entry in the Workspace archive set. It refuses every
- * Session that is not archived, still live, or still reporting activity.
+ * record, and — when nothing keeps the Session resident — its entry in the
+ * Workspace archive set.
+ *
+ * A Session that this Host still holds in memory keeps its archive entry: its
+ * sidebar row stays listed, so dropping the entry would turn that leftover row
+ * back into a normal, undimmed one. Keeping it leaves the row dimmed under the
+ * archived filter until the Host restarts. The second route
+ * (`POST /api/session-delete/residuals`) reports which rows are such
+ * deleted-but-resident leftovers, so the Client can mark them instead of
+ * offering the delete button again.
  *
  * @module dsh-session-delete
  */
@@ -16,14 +24,20 @@ import { basename, dirname, join } from 'node:path'
 /** Plugin name used in profile diagnostics. */
 export const name = 'session-delete'
 
-/** Host capabilities the delete route needs. */
-export const inject = ['sessionPersistence', 'workspaceRegistry', 'connection', 'agents']
+/** Host capabilities the delete and residual routes need. */
+export const inject = ['sessionPersistence', 'workspaceRegistry', 'connection', 'agents', 'sessions']
 
 /** Exact authenticated Fetch route under the shared `/api` channel. */
-const ROUTE = '/api/session-delete/delete'
+const DELETE_ROUTE = '/api/session-delete/delete'
 
 /** Endpoint identity the Client posts, carried in the request envelope. */
-const ENDPOINT = 'session-delete/delete'
+const DELETE_ENDPOINT = 'session-delete/delete'
+
+/** Exact route that reports deleted rows this Host still lists. */
+const RESIDUAL_ROUTE = '/api/session-delete/residuals'
+
+/** Endpoint identity of the residual query. */
+const RESIDUAL_ENDPOINT = 'session-delete/residuals'
 
 /**
  * Build one Connection RPC failure result.
@@ -47,8 +61,8 @@ function envelope(rpcId, result) {
 }
 
 /**
- * Register the delete route for the lifetime of this plugin.
- * @param ctx - Host plugin context carrying persistence, workspace, and connection.
+ * Register the delete and residual routes for the lifetime of this plugin.
+ * @param ctx - Host plugin context carrying persistence, workspace, connection, and sessions.
  */
 export function apply(ctx) {
   const storagesRoot = join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'storages')
@@ -85,7 +99,7 @@ export function apply(ctx) {
       // Nothing on disk and nothing live: the archive entry is stale. Dropping it
       // removes the archived row without touching any other Session.
       await ctx.workspaceRegistry.unarchiveSession(sessionId)
-      return { ok: true, value: { sessionId, deleted: true } }
+      return { ok: true, value: { sessionId, deleted: true, residual: false } }
     }
     const artifactPath = snapshot.location?.path
     if (artifactPath === undefined) {
@@ -105,18 +119,54 @@ export function apply(ctx) {
       return failure('session/artifact-path', 'the session artifact does not live in its own directory')
     }
 
+    // Read residency before touching the files: the sidebar lists live Sessions
+    // even after their artifact is gone, so this decides whether the row will
+    // outlive the delete.
+    const resident = ctx.sessions.get(sessionId) !== undefined
+
     await rm(sessionDir, { recursive: true, force: true })
     await rm(projectionRecord(sessionId), { force: true })
+    // A resident Session keeps its archive entry: the row stays dimmed, out of
+    // the default view, and marked as deleted until the Host restarts. Dropping
+    // the entry would restore a normal-looking row that cannot be deleted again.
+    if (resident) return { ok: true, value: { sessionId, deleted: true, residual: true } }
     // The archive set is registry-global; removing the id last keeps a failed
     // file deletion visible as "still archived" instead of hiding the Session.
     await ctx.workspaceRegistry.unarchiveSession(sessionId)
-
-    return { ok: true, value: { sessionId, deleted: true } }
+    return { ok: true, value: { sessionId, deleted: true, residual: false } }
   }
 
-  ctx.effect(() => {
-    const dispose = ctx.connection.fetch.register({
-      path: ROUTE,
+  /**
+   * List archived Sessions that are still resident in this Host but have no
+   * artifact left: the rows one earlier delete could not remove.
+   * @returns the RPC result holding every leftover Session id.
+   */
+  async function listResiduals() {
+    const sessionIds = []
+    for (const sessionId of ctx.workspaceRegistry.archivedSessionIds) {
+      if (ctx.sessions.get(sessionId) === undefined) continue
+      let snapshot
+      try {
+        snapshot = await ctx.sessionPersistence.stat(sessionId)
+      } catch {
+        // An unreadable artifact is not proof of a deleted one: leave that row plain.
+        continue
+      }
+      if (snapshot === undefined) sessionIds.push(sessionId)
+    }
+    return { ok: true, value: { sessionIds } }
+  }
+
+  /**
+   * Serve one endpoint: decode the Client envelope, run the handler, answer it.
+   * @param path - exact request path the Client posts to.
+   * @param endpoint - method identity the envelope must carry.
+   * @param handler - the work to run for a valid request.
+   * @returns the Fetch route disposer.
+   */
+  function serve(path, endpoint, handler) {
+    return ctx.connection.fetch.register({
+      path,
       methods: ['POST'],
       requestBody: 'buffered',
       async fetch(request) {
@@ -127,12 +177,20 @@ export function apply(ctx) {
           return new Response('body is not JSON', { status: 400 })
         }
         if (typeof body !== 'object' || body === null
-          || body.type !== 'client-request' || typeof body.rpcId !== 'string' || body.method !== ENDPOINT) {
+          || body.type !== 'client-request' || typeof body.rpcId !== 'string' || body.method !== endpoint) {
           return new Response('invalid client-request envelope', { status: 400 })
         }
-        return envelope(body.rpcId, await deleteSession(body.payload))
+        return envelope(body.rpcId, await handler(body.payload))
       },
     })
-    return () => { void dispose() }
-  }, 'session-delete: delete route')
+  }
+
+  ctx.effect(() => {
+    const disposeDelete = serve(DELETE_ROUTE, DELETE_ENDPOINT, deleteSession)
+    const disposeResiduals = serve(RESIDUAL_ROUTE, RESIDUAL_ENDPOINT, listResiduals)
+    return () => {
+      void disposeDelete()
+      void disposeResiduals()
+    }
+  }, 'session-delete: routes')
 }

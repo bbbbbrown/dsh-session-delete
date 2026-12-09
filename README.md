@@ -21,6 +21,9 @@ sessions only.
   permanent.
 - The row disappears from the sidebar after the client refreshes the session
   list.
+- A row that a delete could not remove (the session is still resident in the
+  Host) stays dimmed and archived, carries a struck-out icon, and shows one
+  explanation line on its hover card instead of the delete button.
 
 ## What deletion removes
 
@@ -28,7 +31,7 @@ sessions only.
 | --- | --- |
 | Session log directory | `$DSH_HOME/sessions/<project>/<session-id>/` |
 | Projection cache record | `$DSH_HOME/storages/session_projcache/sessions/<session-id>.json` |
-| Archive record | the id in `$DSH_HOME/storages/workspace.json` → `archivedSessionIds` |
+| Archive record | the id in `$DSH_HOME/storages/workspace.json` → `archivedSessionIds` (kept while the session is still resident, so its leftover row stays dimmed and hidden by the default filter) |
 
 `$DSH_HOME` defaults to `~/.dsh`.
 
@@ -80,11 +83,15 @@ Then restart `dsh web` and refresh the page.
 ## How it works
 
 - `client.js` registers a hover button in the
-  `sidebar.workspaces.session.row.action` slot and a confirmation dialog in
-  `shell.overlay`. It posts with
-  `ctx.connection.rpc.call('/api', 'session-delete/delete', { sessionId })`.
+  `sidebar.workspaces.session.row.action` slot, a struck-out icon in
+  `sidebar.session.row.trailing`, one explanation line in
+  `sidebar.session.row.hover`, and a confirmation dialog in `shell.overlay`.
+  It posts with
+  `ctx.connection.rpc.call('/api', 'session-delete/delete', { sessionId })` and
+  asks `session-delete/residuals` which rows a delete left behind.
 - `index.js` owns the exact route `POST /api/session-delete/delete` through
-  `ctx.connection.fetch.register`. It validates the session id, asks the
+  `ctx.connection.fetch.register`, plus `POST /api/session-delete/residuals`
+  for the leftover rows. It validates the session id, asks the
   archive set and the `workspace/session-activity` waterfall, removes the
   artifact directory and the projection-cache record, then drops the archive
   id last so a failed file deletion stays visible as still archived.
@@ -143,7 +150,13 @@ the workspace activity waterfall. Re-test after upgrading DSH.
 - The button lives in the row's hover strip, like Archive and Pin; hoverless
   layouts hide that strip.
 - The action is user-only and deliberately not exposed as an agent tool.
-- A Session that is still live in the Host can keep its row until `dsh web` restarts, because a plugin cannot dispose another owner's Agent; its log, cache, and archive entry are removed regardless.
+- A Session that is still live in the Host keeps its row until `dsh web`
+  restarts, because a plugin cannot dispose another owner's Agent. Its log and
+  projection cache are removed immediately; the archive entry is kept so the
+  leftover row stays dimmed, out of the default view, and marked with a
+  struck-out icon. The leftover id is inert after the restart.
+- Unarchiving a leftover row turns it back into an ordinary (still resident)
+  row; archive it again to restore the marker.
 - The artifact path must be the session's own directory (`<...>/<session-id>/`),
   or the delete is refused.
 

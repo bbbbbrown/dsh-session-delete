@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-delete",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A DeepSeek Harness profile bundle that adds permanent delete for archived sessions in the Web sidebar.",
   "type": "module",
   "license": "MIT",

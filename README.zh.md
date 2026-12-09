@@ -18,6 +18,7 @@ bundle 补上这个入口，且只对已归档会话开放。
 - 每个已归档会话行末尾（归档、置顶按钮之后）多一个垃圾桶悬停按钮。
 - 一个确认对话框，显示会话名称，并说明删除不可撤销。
 - 确认后刷新会话列表，该行从侧栏消失。
+- 删不掉的行（会话仍驻留在 Host 内存里）会保持灰色和归档状态，尾部显示一个圈叉图标，悬停卡片上写明原因，删除按钮不再出现。
 
 ## 删除会清掉什么
 
@@ -25,7 +26,7 @@ bundle 补上这个入口，且只对已归档会话开放。
 | --- | --- |
 | 会话日志目录 | `$DSH_HOME/sessions/<项目目录>/<session-id>/` |
 | 投影缓存记录 | `$DSH_HOME/storages/session_projcache/sessions/<session-id>.json` |
-| 归档记录 | `$DSH_HOME/storages/workspace.json` → `archivedSessionIds` 中的 id |
+| 归档记录 | `$DSH_HOME/storages/workspace.json` → `archivedSessionIds` 中的 id（会话仍驻留时保留，让残留行保持灰色、默认视图不显示） |
 
 `$DSH_HOME` 默认是 `~/.dsh`。
 
@@ -75,13 +76,16 @@ dsh plugin --profile web add github:bbbbbrown/dsh-session-delete
 ## 工作原理
 
 - `client.js` 在 `sidebar.workspaces.session.row.action` 槽注册悬停按钮，在
-  `shell.overlay` 注册确认对话框，并通过
+  `sidebar.session.row.trailing` 注册圈叉图标，在 `sidebar.session.row.hover`
+  注册说明行，在 `shell.overlay` 注册确认对话框；通过
   `ctx.connection.rpc.call('/api', 'session-delete/delete', { sessionId })`
-  发给 Host。
+  发给 Host，并用 `session-delete/residuals` 查询删除后留下的残留行。
 - `index.js` 用 `ctx.connection.fetch.register` 注册精确路由
-  `POST /api/session-delete/delete`：校验会话 id，检查归档集合与
-  `workspace/session-activity` waterfall，删除日志目录和投影缓存，最后才移除
-  归档 id——这样文件删除失败时会话仍以“已归档”可见，不会出现隐藏的孤儿。
+  `POST /api/session-delete/delete` 与 `POST /api/session-delete/residuals`：
+  校验会话 id，检查归档集合与 `workspace/session-activity` waterfall，删除日志
+  目录和投影缓存；会话已不再驻留时才移除归档 id——这样文件删除失败时会话仍以
+  “已归档”可见，不会出现隐藏的孤儿；仍驻留的会话保留归档记录，由残留接口告诉
+  Client 该行已删除。
 
 ## 常见问题
 
@@ -133,7 +137,8 @@ waterfall。升级 DSH 后请重新验证。
 - 删除不可恢复。
 - 按钮位于行尾悬停条，与归档、置顶同一区域；无悬停的布局会隐藏该区域。
 - 该操作仅限用户执行，刻意没有暴露成 agent 工具。
-- 仍驻留在 Host 内存中的会话，删除后行可能要等 `dsh web` 重启才消失（插件无权销毁别人的 Agent）；但日志、缓存、归档记录会立即清掉。
+- 仍驻留在 Host 内存中的会话，删除后行要等 `dsh web` 重启才消失（插件无权销毁别人的 Agent）。日志与投影缓存会立即清掉；归档记录保留，使残留行保持灰色、默认视图不显示，并用圈叉图标替代删除按钮。重启后该归档 id 不再被使用。
+- 对残留行点“取消归档”会让它变回普通行（仍驻留内存）；再次归档即可恢复标记。
 - 日志路径必须正好是会话自己的目录（`<...>/<session-id>/`），否则拒绝删除。
 
 ## 卸载

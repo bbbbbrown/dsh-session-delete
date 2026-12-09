@@ -4,6 +4,11 @@
  * Adds one hover button (after Archive and Pin) to every archived Session row
  * in the sidebar and owns the confirmation dialog. The button calls the
  * bundle's Host RPC channel, which permanently deletes the Session.
+ *
+ * A Session that is still resident in the Host keeps its row after the delete:
+ * it stays archived (dimmed, hidden by the default filter) and this half marks
+ * it — a trailing icon plus one line on the row's hover card — and withholds
+ * the delete button until the Host restarts and the row disappears.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-session-delete',
@@ -13,9 +18,10 @@ window.__ModuleLoader__.load({
 
     /** Client locale namespace owned by this bundle. */
     const NS = 'session-delete'
-    /** Shared Host RPC channel and the endpoint owned by the Host half. */
+    /** Shared Host RPC channel and the endpoints owned by the Host half. */
     const CHANNEL = '/api'
     const ENDPOINT = 'session-delete/delete'
+    const RESIDUAL_ENDPOINT = 'session-delete/residuals'
 
     const zh = {
       'action.delete': '删除归档会话',
@@ -31,6 +37,8 @@ window.__ModuleLoader__.load({
       'error.noArtifact': '会话没有可删除的日志文件。',
       'error.artifactPath': '会话的存储布局无法识别，已取消删除。',
       'error.fallback': '删除失败：{message}',
+      'row.residualAria': '已删除，等待清理',
+      'row.residual': '记录已删除；该会话仍驻留在内存中，重启 dsh web 后会从列表移除。',
     }
 
     const en = {
@@ -47,6 +55,8 @@ window.__ModuleLoader__.load({
       'error.noArtifact': 'The session has no log file to delete.',
       'error.artifactPath': 'The session storage layout is not recognized; nothing was deleted.',
       'error.fallback': 'Delete failed: {message}',
+      'row.residualAria': 'Deleted, waiting for cleanup',
+      'row.residual': 'The record is deleted. This session is still resident in memory and leaves the list when dsh web restarts.',
     }
 
     const styles = `
@@ -75,6 +85,18 @@ window.__ModuleLoader__.load({
   .dsd-row-button:hover {
     color: var(--dsw-alias-label-primary, #111827);
   }
+}
+.dsd-residual-mark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--dsw-alias-label-caption, #9aa0a6);
+}
+.dsd-residual-hover {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-hovercard-label-tertiary, var(--dsw-alias-label-caption, #9aa0a6));
+  overflow-wrap: break-word;
 }
 .dsd-tooltip {
   position: fixed;
@@ -193,13 +215,59 @@ window.__ModuleLoader__.load({
       React.createElement('path', { d: 'M9.3 7v4' }))
     }
 
+    /** Struck-out circle: the row's record is gone, only its runtime is left. */
+    function RemovedIcon({ size }) {
+      return React.createElement('svg', {
+        viewBox: '0 0 16 16',
+        width: size,
+        height: size,
+        'aria-hidden': true,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.3,
+        strokeLinecap: 'round',
+      },
+      React.createElement('circle', { cx: 8, cy: 8, r: 5.6 }),
+      React.createElement('path', { d: 'M4.4 11.6 11.6 4.4' }))
+    }
+
     /**
-     * Hover button for one archived Session row; renders nothing otherwise.
-     * @param props - the row identity, the archived hook, the locale seat, and the request callback.
+     * Trailing icon for one leftover row: a deleted Session that this Host still
+     * lists. The row's own archive styling already dims it; this marks why.
+     * @param props - the row identity, the residual hook, and the locale seat.
+     * @returns the marker or null.
+     */
+    function ResidualMark({ sessionId, useResiduals, t }) {
+      const residual = useResiduals(set => set.has(sessionId))
+      if (!residual) return null
+      return React.createElement('span', {
+        className: 'dsd-residual-mark',
+        role: 'img',
+        'aria-label': t('row.residualAria'),
+      }, React.createElement(RemovedIcon, { size: 13 }))
+    }
+
+    /**
+     * Hover-card line for the same row: the trailing icon is hidden while the
+     * row is hovered, so the card carries the explanation.
+     * @param props - the row identity, the residual hook, and the locale seat.
+     * @returns the line or null.
+     */
+    function ResidualDetail({ sessionId, useResiduals, t }) {
+      const residual = useResiduals(set => set.has(sessionId))
+      if (!residual) return null
+      return React.createElement('div', { className: 'dsd-residual-hover' }, t('row.residual'))
+    }
+
+    /**
+     * Hover button for one archived Session row; renders nothing on other rows
+     * and nothing on a row that an earlier delete already emptied.
+     * @param props - the row identity, the archived and residual hooks, the locale seat, and the request callback.
      * @returns the delete button or null.
      */
-    function DeleteRowButton({ sessionId, displayTitle, useArchived, requestDelete, t }) {
+    function DeleteRowButton({ sessionId, displayTitle, useArchived, useResiduals, requestDelete, t }) {
       const archived = useArchived(set => set.has(sessionId))
+      const residual = useResiduals(set => set.has(sessionId))
       const buttonRef = useRef(null)
       const tooltipRef = useRef(null)
       const timerRef = useRef(null)
@@ -208,7 +276,7 @@ window.__ModuleLoader__.load({
         if (timerRef.current !== null) clearTimeout(timerRef.current)
       }, [])
 
-      if (!archived) return null
+      if (!archived || residual) return null
 
       const hideTooltip = () => {
         if (timerRef.current !== null) {
@@ -402,6 +470,50 @@ window.__ModuleLoader__.load({
           },
         }
 
+        // Leftover rows: archived Sessions the Host still holds in memory after a
+        // delete. The Host decides which rows those are; this store only caches
+        // the answer and refetches when that answer can have changed.
+        let residualSet = new Set()
+        const residualListeners = new Set()
+        let residualRefresh = Promise.resolve()
+        const residuals = {
+          getSnapshot: () => residualSet,
+          subscribe(listener) {
+            residualListeners.add(listener)
+            return () => { residualListeners.delete(listener) }
+          },
+        }
+        const sameIds = (left, right) => left.size === right.size
+          && [...left].every(id => right.has(id))
+        const publishResiduals = next => {
+          if (sameIds(next, residualSet)) return
+          residualSet = next
+          for (const listener of [...residualListeners]) listener()
+        }
+        const refreshResiduals = () => {
+          residualRefresh = residualRefresh.then(async () => {
+            try {
+              const result = await ctx.connection.rpc.call(CHANNEL, RESIDUAL_ENDPOINT, {})
+              if (result.ok) publishResiduals(new Set(result.value?.sessionIds ?? []))
+            } catch (reason) {
+              console.warn('session-delete: leftover rows unavailable', reason)
+            }
+          })
+          return residualRefresh
+        }
+
+        // An unarchive retires a leftover, and a delete creates one: both change
+        // the archive set, so ask the Host again whenever that set changes.
+        const archiveKey = () => (workspaces.list.getSnapshot()?.archivedSessionIds ?? []).join(',')
+        let residualArchiveKey = archiveKey()
+        ctx.effect(() => workspaces.list.subscribe(() => {
+          const key = archiveKey()
+          if (key === residualArchiveKey) return
+          residualArchiveKey = key
+          void refreshResiduals()
+        }), 'session-delete: leftover sync')
+        void refreshResiduals()
+
         // One pending confirmation; the dialog is the only reader.
         let pendingRequest = null
         const requestListeners = new Set()
@@ -430,14 +542,31 @@ window.__ModuleLoader__.load({
           sessions.refresh().catch(reason => {
             console.warn('session-delete: session list refresh failed', reason)
           })
+          void refreshResiduals()
         }
+
+        ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
+          name: 'sidebar.session.row.trailing',
+          id: 'deleted',
+          order: 100,
+          locale: NS,
+          inject: () => ({ hooks: { residuals } }),
+        }, ResidualMark))
+
+        ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register({
+          name: 'sidebar.session.row.hover',
+          id: 'deleted',
+          order: 100,
+          locale: NS,
+          inject: () => ({ hooks: { residuals } }),
+        }, ResidualDetail))
 
         ctx.slots.inject('sidebar.workspaces.session.row.action', () => ctx.slots.register({
           name: 'sidebar.workspaces.session.row.action',
           id: 'delete',
           order: 300,
           locale: NS,
-          inject: () => ({ hooks: { archived }, requestDelete }),
+          inject: () => ({ hooks: { archived, residuals }, requestDelete }),
         }, DeleteRowButton))
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
